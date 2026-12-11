@@ -1,0 +1,6 @@
+build-essential
+cmake
+g++
+wabt
+libgtest-dev
+libyaml-cpp-dev
