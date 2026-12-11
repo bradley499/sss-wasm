@@ -60,7 +60,7 @@ add_dependencies(sss_wasm_tests sss_wasm_fixtures test_native_library)
 
 target_link_libraries(sss_wasm_tests
     PRIVATE
-        SSS::WASM
+        sss::wasm
         GTest::gtest_main
         Threads::Threads
 )
