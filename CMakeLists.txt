@@ -7,7 +7,7 @@ endif()
 set(PROJECT_NAME sss-wasm)
 project(${PROJECT_NAME}
         LANGUAGES C CXX
-        VERSION 0.1.0
+        VERSION 0.1.1
         DESCRIPTION "A simplified WebAssembly runtime")
 
 include(GNUInstallDirs)
@@ -102,11 +102,11 @@ else()
     message(FATAL_ERROR "${PROJECT_NAME}: Nothing is configured to be built")
 endif()
 
-add_library(SSS::WASM ALIAS ${LIBRARY_NAME})
+add_library(sss::wasm ALIAS ${LIBRARY_NAME})
 
 set_target_properties(${LIBRARY_NAME} PROPERTIES
                       OUTPUT_NAME ${PROJECT_NAME}
-                      EXPORT_NAME WASM
+                      EXPORT_NAME wasm
                       VERSION ${PROJECT_VERSION}
                       SOVERSION ${PROJECT_VERSION_MAJOR}
                       CXX_VISIBILITY_PRESET hidden
@@ -160,7 +160,7 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/include/sss
 
 install(EXPORT SSS_WASM_TARGETS
         FILE ${PROJECT_NAME}Targets.cmake
-        NAMESPACE SSS::
+        NAMESPACE sss::
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME}
 )
 
