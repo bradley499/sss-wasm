@@ -53,7 +53,7 @@ set(WAMR_BH_VPRINTF sss_wasm_vprintf)
 
 FetchContent_Declare(
     iwasm
-    GIT_REPOSITORY "https://github.com/bytecodealliance/wasm-micro-runtime.git"
+    GIT_REPOSITORY "https://github.com/wasm-micro-runtime/wasm-micro-runtime.git"
     GIT_TAG "WAMR-2.4.6"
     GIT_SHALLOW TRUE
     GIT_PROGRESS TRUE
