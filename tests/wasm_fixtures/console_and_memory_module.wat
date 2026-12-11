@@ -1,0 +1,130 @@
+(module
+  (import "env" "malloc" (func $malloc (param i32) (result i32)))
+  (import "env" "free" (func $free (param i32)))
+  (import "env" "calloc" (func $calloc (param i32 i32) (result i32)))
+  (import "env" "realloc" (func $realloc (param i32 i32) (result i32)))
+  (import "env" "memcpy" (func $memcpy (param i32 i32 i32) (result i32)))
+  (import "env" "memmove" (func $memmove (param i32 i32 i32) (result i32)))
+  (import "env" "memset" (func $memset (param i32 i32 i32) (result i32)))
+  (import "env" "memcmp" (func $memcmp (param i32 i32 i32) (result i32)))
+  (import "env" "strlen" (func $strlen (param i32) (result i32)))
+  (import "env" "strcmp" (func $strcmp (param i32 i32) (result i32)))
+  (import "env" "snprintf" (func $snprintf (param i32 i32 i32 i32) (result i32)))
+  (import "env" "printf" (func $printf (param i32 i32) (result i32)))
+  (import "env" "puts" (func $puts (param i32) (result i32)))
+  (import "env" "putchar" (func $putchar (param i32) (result i32)))
+
+  (memory (export "memory") 1)
+
+  (data (i32.const 1024) "alpha\00")
+  (data (i32.const 1040) "alalpha\00")
+  (data (i32.const 1056) "item=%s-%d\00")
+  (data (i32.const 1072) "ok\00")
+  (data (i32.const 1088) "item=ok-42\00")
+  (data (i32.const 1120) "i32=%d i64=%lld hex=0x%x str=%s float=%.2f\n\00")
+  (data (i32.const 1184) "wasm\00")
+  (data (i32.const 1200) "puts-line\00")
+
+  (func (export "exercise_memory_and_strings") (result i32)
+    (local $buffer i32)
+    (local $zero_array i32)
+    (local $grown_buffer i32)
+    (local $index i32)
+    (local $formatted_length i32)
+
+    (local.set $buffer (call $malloc (i32.const 16)))
+    (if (i32.eqz (local.get $buffer))
+      (then (return (i32.const -1)))
+    )
+
+    (drop (call $memset (local.get $buffer) (i32.const 0) (i32.const 16)))
+    (drop (call $memcpy (local.get $buffer) (i32.const 1024) (i32.const 6)))
+    (drop (call $memmove (i32.add (local.get $buffer) (i32.const 2)) (local.get $buffer) (i32.const 5)))
+    (if (i32.ne (call $memcmp (local.get $buffer) (i32.const 1040) (i32.const 7)) (i32.const 0))
+      (then
+        (call $free (local.get $buffer))
+        (return (i32.const -2))
+      )
+    )
+
+    (local.set $zero_array (call $calloc (i32.const 8) (i32.const 1)))
+    (if (i32.eqz (local.get $zero_array))
+      (then
+        (call $free (local.get $buffer))
+        (return (i32.const -3))
+      )
+    )
+
+    (local.set $index (i32.const 0))
+    (block $break_loop
+      (loop $check_zero
+        (br_if $break_loop (i32.ge_u (local.get $index) (i32.const 8)))
+        (if (i32.ne (i32.load8_u (i32.add (local.get $zero_array) (local.get $index))) (i32.const 0))
+          (then
+            (call $free (local.get $zero_array))
+            (call $free (local.get $buffer))
+            (return (i32.const -4))
+          )
+        )
+        (local.set $index (i32.add (local.get $index) (i32.const 1)))
+        (br $check_zero)
+      )
+    )
+
+    (local.set $grown_buffer (call $realloc (local.get $buffer) (i32.const 64)))
+    (if (i32.eqz (local.get $grown_buffer))
+      (then
+        (call $free (local.get $zero_array))
+        (call $free (local.get $buffer))
+        (return (i32.const -5))
+      )
+    )
+
+    (if (i32.ne (call $memcmp (local.get $grown_buffer) (i32.const 1040) (i32.const 7)) (i32.const 0))
+      (then
+        (call $free (local.get $zero_array))
+        (call $free (local.get $grown_buffer))
+        (return (i32.const -6))
+      )
+    )
+
+    (i32.store (i32.const 2100) (i32.const 1072))
+    (i32.store (i32.const 2104) (i32.const 42))
+    (local.set $formatted_length
+      (call $snprintf (local.get $grown_buffer) (i32.const 64) (i32.const 1056) (i32.const 2100))
+    )
+    (if (i32.or
+          (i32.le_s (local.get $formatted_length) (i32.const 0))
+          (i32.ne (call $strcmp (local.get $grown_buffer) (i32.const 1088)) (i32.const 0))
+        )
+      (then
+        (call $free (local.get $zero_array))
+        (call $free (local.get $grown_buffer))
+        (return (i32.const -7))
+      )
+    )
+
+    (if (i32.ne (call $strlen (local.get $grown_buffer)) (i32.const 10))
+      (then
+        (call $free (local.get $zero_array))
+        (call $free (local.get $grown_buffer))
+        (return (i32.const -8))
+      )
+    )
+
+    (call $free (local.get $zero_array))
+    (call $free (local.get $grown_buffer))
+    (i32.const 0)
+  )
+
+  (func (export "emit_console_samples")
+    (i32.store (i32.const 2048) (i32.const -7))
+    (i64.store (i32.const 2056) (i64.const 9000000000))
+    (i32.store (i32.const 2064) (i32.const 42))
+    (i32.store (i32.const 2068) (i32.const 1184))
+    (f64.store (i32.const 2072) (f64.const 3.25))
+    (drop (call $printf (i32.const 1120) (i32.const 2048)))
+    (drop (call $puts (i32.const 1200)))
+    (drop (call $putchar (i32.const 90)))
+  )
+)

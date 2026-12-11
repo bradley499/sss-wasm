@@ -1,0 +1,46 @@
+(module
+  (import "env" "getenv" (func $getenv (param i32) (result i32)))
+  (import "env" "strcmp" (func $strcmp (param i32 i32) (result i32)))
+  (import "env" "strlen" (func $strlen (param i32) (result i32)))
+
+  (memory (export "memory") 1)
+  (data (i32.const 16) "APP_MODE\00")
+  (data (i32.const 32) "MODULE_ROLE\00")
+  (data (i32.const 48) "MISSING_KEY\00")
+  (data (i32.const 64) "EMPTY_VAL\00")
+  (data (i32.const 128) "override-a\00")
+  (data (i32.const 160) "worker-a\00")
+
+  (func (export "lookup_address") (param $key_offset i32) (result i32)
+    (call $getenv (local.get $key_offset))
+  )
+
+  (func (export "check_two_simultaneous") (result i32)
+    (local $mode_pointer i32)
+    (local $role_pointer i32)
+    (local.set $mode_pointer (call $getenv (i32.const 16)))
+    (local.set $role_pointer (call $getenv (i32.const 32)))
+    (if (result i32) (i32.or (i32.eqz (local.get $mode_pointer)) (i32.eqz (local.get $role_pointer)))
+      (then (i32.const 0))
+      (else
+        (i32.and
+          (i32.eqz (call $strcmp (local.get $mode_pointer) (i32.const 128)))
+          (i32.eqz (call $strcmp (local.get $role_pointer) (i32.const 160)))
+        )
+      )
+    )
+  )
+
+  (func (export "value_length") (param $key_offset i32) (result i32)
+    (local $pointer i32)
+    (local.set $pointer (call $getenv (local.get $key_offset)))
+    (if (result i32) (i32.eqz (local.get $pointer))
+      (then (i32.const -1))
+      (else (call $strlen (local.get $pointer)))
+    )
+  )
+
+  (func (export "read_byte") (param $address i32) (result i32)
+    (i32.load8_u (local.get $address))
+  )
+)
