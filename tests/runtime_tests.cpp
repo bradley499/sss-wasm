@@ -91,6 +91,29 @@ namespace
         ASSERT_TRUE(counter_result.has_value());
         EXPECT_EQ(std::get<int32_t>(counter_result.value()), 2);
 
+        std::optional<sss::wasm::Value> const variadic_int32_result = runtime.call_function(module_identifier, "add_i32", 19, 23);
+        ASSERT_TRUE(variadic_int32_result.has_value());
+        EXPECT_EQ(std::get<int32_t>(variadic_int32_result.value()), 42);
+
+        std::optional<sss::wasm::Value> const variadic_mixed_value_result = runtime.call_function(module_identifier, "add_i32", sss::wasm::Value{10}, 15);
+        ASSERT_TRUE(variadic_mixed_value_result.has_value());
+        EXPECT_EQ(std::get<int32_t>(variadic_mixed_value_result.value()), 25);
+
+        std::optional<sss::wasm::Value> const variadic_int64_result = runtime.call_function(module_identifier, "add_i64", int64_t{3000000000LL}, int64_t{4000000000LL});
+        ASSERT_TRUE(variadic_int64_result.has_value());
+        EXPECT_EQ(std::get<int64_t>(variadic_int64_result.value()), 7000000000LL);
+
+        std::optional<sss::wasm::Value> const variadic_float_result = runtime.call_function(module_identifier, "add_f32", 1.5F, 2.25F);
+        ASSERT_TRUE(variadic_float_result.has_value());
+        EXPECT_FLOAT_EQ(std::get<float>(variadic_float_result.value()), 3.75F);
+
+        std::optional<sss::wasm::Value> const variadic_double_result = runtime.call_function(module_identifier, "add_f64", 10.5, 20.25);
+        ASSERT_TRUE(variadic_double_result.has_value());
+        EXPECT_DOUBLE_EQ(std::get<double>(variadic_double_result.value()), 30.75);
+
+        EXPECT_THROW(static_cast<void>(runtime.call_function(module_identifier, "add_i32", 1)), std::runtime_error);
+        EXPECT_THROW(static_cast<void>(runtime.call_function(module_identifier, "add_i32", int64_t{1}, 2)), std::runtime_error);
+
         EXPECT_THROW(static_cast<void>(runtime.call_function(module_identifier, "missing_function")), std::runtime_error);
         EXPECT_THROW(static_cast<void>(runtime.call_function(module_identifier, "add_i32", {int32_t{1}})), std::runtime_error);
         EXPECT_THROW(static_cast<void>(runtime.call_function(module_identifier, "add_i32", {int64_t{1}, int32_t{2}})), std::runtime_error);

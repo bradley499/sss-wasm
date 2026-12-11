@@ -7,6 +7,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace sss::wasm
@@ -139,6 +141,24 @@ namespace sss::wasm
          * @throws RuntimeException When the runtime is shutting down.
          */
         std::optional<Value> call_function(ModuleIdentifier module_identifier, std::string const &function_name, std::vector<Value> const &arguments = {});
+
+        /**
+         * @brief Call an exported function on a loaded module using variadic scalar arguments.
+         * @tparam Arguments Scalar argument types constructible as Value.
+         * @param module_identifier Identifier of the target module.
+         * @param function_name Name of the exported WebAssembly function.
+         * @param arguments Ordered scalar arguments forwarded as Value entries.
+         * @returns Optional scalar result value produced by the WebAssembly function, or std::nullopt for void.
+         * @throws ModuleNotFoundException When no module has the specified identifier.
+         * @throws ModuleFaultedException When the module is already faulted.
+         * @throws TimeoutException When execution exceeds the configured timeout.
+         * @throws ExecutionException When lookup, signature check, re-entrancy check, or execution fails.
+         * @throws RuntimeException When the runtime is shutting down.
+         */
+        template <typename... Arguments, typename = std::enable_if_t<((sizeof...(Arguments) > 0U) && (std::is_constructible_v<Value, Arguments> && ...))>> std::optional<Value> call_function(ModuleIdentifier const module_identifier, std::string const &function_name, Arguments &&...arguments)
+        {
+            return this->call_function(module_identifier, function_name, std::vector<Value>{Value(std::forward<Arguments>(arguments))...});
+        }
 
     private:
         /**
