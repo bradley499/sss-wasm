@@ -1192,4 +1192,118 @@ namespace
         EXPECT_THROW(static_cast<void>(runtime.has_function(math_module, "add_i32", "(ii)x")), sss::wasm::ExecutionException);
         EXPECT_THROW(static_cast<void>(runtime.has_function(math_module, "add_i32", "($)i")), sss::wasm::ExecutionException);
     }
+
+    /**
+     * @brief Test case verifying automatic thread attachment and cached execution environment reuse across threads, resets, and runtime lifecycles.
+     */
+    TEST(RuntimeTests, ThreadEnvironmentAndExecutionEnvironmentReuse)
+    {
+        std::vector<uint8_t> const math_binary = read_fixture_bytes("math_module.wasm");
+        std::vector<uint8_t> const trap_binary = read_fixture_bytes("trap_module.wasm");
+
+        for (bool const use_fast_jit : {false, true})
+        {
+            std::filesystem::path const yaml_path = write_temporary_yaml("sss_wasm_thread_env.yaml", std::string("wasm:\n  optimise: ") + (use_fast_jit ? "true\n" : "false\n"));
+            {
+                sss::wasm::Wasm runtime(yaml_path);
+                sss::wasm::ModuleIdentifier const math_module = runtime.load_module(math_binary);
+                sss::wasm::ModuleIdentifier const trap_module = runtime.load_module(trap_binary);
+
+                EXPECT_EQ(std::get<int32_t>(runtime.call_function(math_module, "add_i32", 4, 5).value()), 9);
+                EXPECT_EQ(std::get<int32_t>(runtime.call_function(math_module, "add_i32", 6, 7).value()), 13);
+
+                std::thread single_worker(
+                    [&runtime, math_module]()
+                    {
+                        for (int32_t iteration = 0; iteration < 500; ++iteration)
+                        {
+                            std::optional<sss::wasm::Value> const sum_result = runtime.call_function(math_module, "add_i32", iteration, 1);
+                            ASSERT_TRUE(sum_result.has_value());
+                            EXPECT_EQ(std::get<int32_t>(sum_result.value()), (iteration + 1));
+                        }
+                    });
+                single_worker.join();
+
+                constexpr size_t worker_count = 4U;
+                constexpr int32_t calls_per_worker = 50;
+                std::vector<std::thread> workers;
+                workers.reserve(worker_count);
+                for (size_t worker_index = 0U; worker_index < worker_count; ++worker_index)
+                {
+                    workers.emplace_back(
+                        [&runtime, math_module, calls_per_worker]()
+                        {
+                            for (int32_t iteration = 0; iteration < calls_per_worker; ++iteration)
+                                EXPECT_FALSE(runtime.call_function(math_module, "increment_counter").has_value());
+                        });
+                }
+                for (std::thread &worker : workers)
+                    worker.join();
+
+                std::optional<sss::wasm::Value> const counter_result = runtime.call_function(math_module, "get_counter");
+                ASSERT_TRUE(counter_result.has_value());
+                EXPECT_EQ(std::get<int32_t>(counter_result.value()), (static_cast<int32_t>(worker_count) * calls_per_worker));
+
+                EXPECT_THROW(static_cast<void>(runtime.call_function(trap_module, "trigger_abort")), sss::wasm::ExecutionException);
+                EXPECT_TRUE(runtime.is_module_faulted(trap_module));
+                EXPECT_THROW(static_cast<void>(runtime.call_function(trap_module, "healthy_add", 1, 2)), sss::wasm::ModuleFaultedException);
+
+                runtime.reset_module(trap_module);
+                EXPECT_FALSE(runtime.is_module_faulted(trap_module));
+
+                std::thread post_reset_worker(
+                    [&runtime, trap_module]()
+                    {
+                        std::optional<sss::wasm::Value> const add_result = runtime.call_function(trap_module, "healthy_add", 20, 22);
+                        ASSERT_TRUE(add_result.has_value());
+                        EXPECT_EQ(std::get<int32_t>(add_result.value()), 42);
+                    });
+                post_reset_worker.join();
+            }
+            std::filesystem::remove(yaml_path);
+        }
+
+        std::unique_ptr<sss::wasm::Wasm> active_runtime = std::make_unique<sss::wasm::Wasm>();
+        sss::wasm::ModuleIdentifier active_module = active_runtime->load_module(math_binary);
+        sss::wasm::Wasm *runtime_pointer = active_runtime.get();
+
+        std::promise<void> first_call_done_promise;
+        std::future<void> first_call_done_future = first_call_done_promise.get_future();
+        std::promise<void> second_runtime_ready_promise;
+        std::future<void> second_runtime_ready_future = second_runtime_ready_promise.get_future();
+        std::promise<void> second_call_done_promise;
+        std::future<void> second_call_done_future = second_call_done_promise.get_future();
+        std::promise<void> second_runtime_destroyed_promise;
+        std::future<void> second_runtime_destroyed_future = second_runtime_destroyed_promise.get_future();
+
+        std::thread persistent_worker(
+            [&runtime_pointer, &active_module, &first_call_done_promise, &second_runtime_ready_future, &second_call_done_promise, &second_runtime_destroyed_future]()
+            {
+                std::optional<sss::wasm::Value> const first_result = runtime_pointer->call_function(active_module, "add_i32", 10, 15);
+                ASSERT_TRUE(first_result.has_value());
+                EXPECT_EQ(std::get<int32_t>(first_result.value()), 25);
+                first_call_done_promise.set_value();
+
+                second_runtime_ready_future.wait();
+                std::optional<sss::wasm::Value> const second_result = runtime_pointer->call_function(active_module, "add_i32", 20, 22);
+                ASSERT_TRUE(second_result.has_value());
+                EXPECT_EQ(std::get<int32_t>(second_result.value()), 42);
+                second_call_done_promise.set_value();
+
+                second_runtime_destroyed_future.wait();
+            });
+
+        first_call_done_future.wait();
+        active_runtime.reset();
+
+        active_runtime = std::make_unique<sss::wasm::Wasm>();
+        active_module = active_runtime->load_module(math_binary);
+        runtime_pointer = active_runtime.get();
+        second_runtime_ready_promise.set_value();
+
+        second_call_done_future.wait();
+        active_runtime.reset();
+        second_runtime_destroyed_promise.set_value();
+        persistent_worker.join();
+    }
 } // namespace
