@@ -21,6 +21,11 @@ struct WASMModuleCommon;
  */
 struct WASMModuleInstanceCommon;
 
+/**
+ * @brief Forward declaration of the WebAssembly execution environment structure.
+ */
+struct WASMExecEnv;
+
 namespace sss::wasm
 {
     /**
@@ -180,6 +185,11 @@ namespace sss::wasm
          * @brief Instantiated WebAssembly module handle.
          */
         WASMModuleInstanceCommon *m_module_instance;
+
+        /**
+         * @brief Cached WAMR execution environment reused across serialized calls on this module.
+         */
+        WASMExecEnv *m_execution_environment;
 
         /**
          * @brief Indicates whether this module encountered a fatal runtime error.

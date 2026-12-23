@@ -91,6 +91,74 @@ namespace sss::wasm
         constexpr uint32_t MINIMUM_HEAP_SIZE_BYTES = 1024U;
 
         /**
+         * @brief Mutex serializing first-time WAMR thread-environment initialization across threads.
+         */
+        std::mutex thread_environment_mutex;
+
+        /**
+         * @brief Thread-local RAII guard attaching worker threads once and detaching on thread exit.
+         */
+        class ThreadEnvironmentGuard
+        {
+        private:
+            /**
+             * @brief True when this guard initialized the calling thread's WAMR environment.
+             */
+            bool m_owns_thread_environment;
+
+        public:
+            /**
+             * @brief Construct an unattached thread environment guard.
+             */
+            explicit ThreadEnvironmentGuard() noexcept
+                : m_owns_thread_environment(false)
+            {
+            }
+
+            /**
+             * @brief Destroy the calling thread's WAMR environment when owned by this guard.
+             */
+            ~ThreadEnvironmentGuard()
+            {
+                if (this->m_owns_thread_environment)
+                {
+                    wasm_runtime_destroy_thread_env();
+                    this->m_owns_thread_environment = false;
+                }
+            }
+
+            ThreadEnvironmentGuard(ThreadEnvironmentGuard const &) = delete;
+            ThreadEnvironmentGuard &operator=(ThreadEnvironmentGuard const &) = delete;
+            ThreadEnvironmentGuard(ThreadEnvironmentGuard &&) = delete;
+            ThreadEnvironmentGuard &operator=(ThreadEnvironmentGuard &&) = delete;
+
+            /**
+             * @brief Ensure the calling thread has an initialized WAMR thread environment.
+             * @returns True when the thread environment is ready, false when initialization failed.
+             */
+            [[nodiscard]] bool ensure_attached() noexcept
+            {
+                if (wasm_runtime_thread_env_inited())
+                    return true;
+
+                std::lock_guard<std::mutex> lock(thread_environment_mutex);
+                if (wasm_runtime_thread_env_inited())
+                    return true;
+
+                if (!wasm_runtime_init_thread_env())
+                    return false;
+
+                this->m_owns_thread_environment = true;
+                return true;
+            }
+        };
+
+        /**
+         * @brief Per-thread guard attaching worker threads once and detaching on thread exit.
+         */
+        thread_local ThreadEnvironmentGuard thread_environment_guard;
+
+        /**
          * @brief Flag indicating whether the current thread is already inside a module call or reset.
          */
         thread_local bool thread_execution_active = false;
@@ -141,39 +209,22 @@ namespace sss::wasm
         constexpr size_t ERROR_BUFFER_SIZE = 1024U;
 
         /**
-         * @brief Scoped RAII guard managing thread environment, print routing, and execution environment.
+         * @brief Scoped RAII guard ensuring thread attachment and managing print routing.
          */
         class ExecutionScope
         {
         private:
             /**
-             * @brief Release execution environment, print routing, and thread environment in reverse order.
+             * @brief Restore the previous thread-local print target.
              */
             void cleanup() noexcept
             {
-                if (this->m_execution_environment != nullptr)
-                {
-                    wasm_runtime_destroy_exec_env(this->m_execution_environment);
-                    this->m_execution_environment = nullptr;
-                }
-
                 if (this->m_has_print_target)
                 {
                     active_print_target = this->m_previous_target;
                     this->m_has_print_target = false;
                 }
-
-                if (this->m_owns_thread_environment)
-                {
-                    wasm_runtime_destroy_thread_env();
-                    this->m_owns_thread_environment = false;
-                }
             }
-
-            /**
-             * @brief Indicates whether this scope initialized the current thread environment.
-             */
-            bool m_owns_thread_environment;
 
             /**
              * @brief Indicates whether this scope replaced the thread-local print target.
@@ -185,32 +236,19 @@ namespace sss::wasm
              */
             ActivePrintTarget m_previous_target;
 
-            /**
-             * @brief Execution environment created for a function call, or nullptr.
-             */
-            wasm_exec_env_t m_execution_environment;
-
         public:
             /**
-             * @brief Initialize thread execution state and optionally bind print target and exec env.
-             * @param module_instance Module instance requiring an execution environment, or nullptr.
-             * @param stack_size_bytes Execution stack size in bytes when creating exec env.
+             * @brief Ensure the calling thread is attached and optionally bind print target.
              * @param module_identifier Identifier of the executing module.
              * @param print_callback Pointer to module print callback, or nullptr.
-             * @throws ExecutionException When WAMR thread or execution environment setup fails.
+             * @throws ExecutionException When WAMR thread environment setup fails.
              */
-            explicit ExecutionScope(wasm_module_inst_t module_instance = nullptr, uint32_t const stack_size_bytes = 0U, ModuleIdentifier const module_identifier = 0U, PrintCallback const *print_callback = nullptr)
-                : m_owns_thread_environment(false),
-                  m_has_print_target(false),
-                  m_previous_target(active_print_target),
-                  m_execution_environment(nullptr)
+            explicit ExecutionScope(ModuleIdentifier const module_identifier = 0U, PrintCallback const *print_callback = nullptr)
+                : m_has_print_target(false),
+                  m_previous_target(active_print_target)
             {
-                if (!wasm_runtime_thread_env_inited())
-                {
-                    if (!wasm_runtime_init_thread_env())
-                        throw ExecutionException("Failed to initialize WebAssembly thread environment");
-                    this->m_owns_thread_environment = true;
-                }
+                if (!thread_environment_guard.ensure_attached())
+                    throw ExecutionException("Failed to initialize WebAssembly thread environment");
 
                 if (print_callback != nullptr)
                 {
@@ -218,20 +256,10 @@ namespace sss::wasm
                     active_print_target.callback = print_callback;
                     this->m_has_print_target = true;
                 }
-
-                if (module_instance != nullptr)
-                {
-                    this->m_execution_environment = wasm_runtime_create_exec_env(module_instance, stack_size_bytes);
-                    if (this->m_execution_environment == nullptr)
-                    {
-                        this->cleanup();
-                        throw ExecutionException("Failed to create execution environment");
-                    }
-                }
             }
 
             /**
-             * @brief Tear down owned execution resources on scope exit.
+             * @brief Restore print routing on scope exit.
              */
             ~ExecutionScope()
             {
@@ -242,15 +270,6 @@ namespace sss::wasm
             ExecutionScope &operator=(ExecutionScope const &) = delete;
             ExecutionScope(ExecutionScope &&) = delete;
             ExecutionScope &operator=(ExecutionScope &&) = delete;
-
-            /**
-             * @brief Return the active WAMR execution environment handle.
-             * @returns WAMR execution environment handle, or nullptr when none was created.
-             */
-            [[nodiscard]] wasm_exec_env_t environment() const noexcept
-            {
-                return this->m_execution_environment;
-            }
         };
 
         /**
@@ -545,6 +564,7 @@ namespace sss::wasm
           m_module_binary(module_binary),
           m_module(nullptr),
           m_module_instance(nullptr),
+          m_execution_environment(nullptr),
           m_faulted(false),
           m_timed_out(false),
           m_execution_mutex(),
@@ -596,6 +616,13 @@ namespace sss::wasm
         }
 
         wasm_runtime_set_custom_data(this->m_module_instance, &this->m_instance_context);
+
+        this->m_execution_environment = wasm_runtime_create_exec_env(this->m_module_instance, this->m_stack_size_bytes);
+        if (this->m_execution_environment == nullptr)
+        {
+            this->destroy();
+            throw ModuleLoadException("Failed to create execution environment");
+        }
     }
 
     Module::~Module()
@@ -608,6 +635,11 @@ namespace sss::wasm
     void Module::destroy() noexcept
     {
         this->m_environment_allocations.clear();
+        if (this->m_execution_environment != nullptr)
+        {
+            wasm_runtime_destroy_exec_env(this->m_execution_environment);
+            this->m_execution_environment = nullptr;
+        }
         if (this->m_module_instance != nullptr)
         {
             wasm_runtime_deinstantiate(this->m_module_instance);
@@ -655,6 +687,11 @@ namespace sss::wasm
         this->m_environment_allocations.clear();
         {
             std::lock_guard<std::mutex> termination_lock(this->m_termination_mutex);
+            if (this->m_execution_environment != nullptr)
+            {
+                wasm_runtime_destroy_exec_env(this->m_execution_environment);
+                this->m_execution_environment = nullptr;
+            }
             if (this->m_module_instance != nullptr)
             {
                 wasm_runtime_deinstantiate(this->m_module_instance);
@@ -663,11 +700,25 @@ namespace sss::wasm
         }
 
         char error_buffer[ERROR_BUFFER_SIZE] = {};
-        this->m_module_instance = wasm_runtime_instantiate(this->m_module, this->m_stack_size_bytes, this->m_heap_size_bytes, error_buffer, static_cast<uint32_t>(sizeof(error_buffer)));
-        if (this->m_module_instance == nullptr)
+        WASMModuleInstanceCommon *new_module_instance = wasm_runtime_instantiate(this->m_module, this->m_stack_size_bytes, this->m_heap_size_bytes, error_buffer, static_cast<uint32_t>(sizeof(error_buffer)));
+        if (new_module_instance == nullptr)
             throw ModuleLoadException(error_buffer);
 
-        wasm_runtime_set_custom_data(this->m_module_instance, &this->m_instance_context);
+        wasm_runtime_set_custom_data(new_module_instance, &this->m_instance_context);
+
+        WASMExecEnv *new_execution_environment = wasm_runtime_create_exec_env(new_module_instance, this->m_stack_size_bytes);
+        if (new_execution_environment == nullptr)
+        {
+            wasm_runtime_deinstantiate(new_module_instance);
+            throw ModuleLoadException("Failed to create execution environment");
+        }
+
+        {
+            std::lock_guard<std::mutex> termination_lock(this->m_termination_mutex);
+            this->m_module_instance = new_module_instance;
+            this->m_execution_environment = new_execution_environment;
+        }
+
         this->m_faulted.store(false, std::memory_order_release);
     }
 
@@ -789,12 +840,12 @@ namespace sss::wasm
     {
         ReentrancyGuard const reentrancy_guard;
         std::lock_guard<std::mutex> lock(this->m_execution_mutex);
-        if (this->m_faulted.load(std::memory_order_acquire))
+        if (this->m_faulted.load(std::memory_order_acquire) || (this->m_execution_environment == nullptr))
             throw ModuleFaultedException("Module " + std::to_string(this->m_module_identifier) + " is faulted after a fatal runtime error");
 
         this->m_timed_out.store(false, std::memory_order_release);
 
-        ExecutionScope const execution_scope(this->m_module_instance, this->m_stack_size_bytes, this->m_module_identifier, &this->m_print_callback);
+        ExecutionScope const execution_scope(this->m_module_identifier, &this->m_print_callback);
 
         wasm_function_inst_t function_instance = wasm_runtime_lookup_function(this->m_module_instance, function_name.c_str());
         if (function_instance == nullptr)
@@ -823,14 +874,27 @@ namespace sss::wasm
 
         wasm_runtime_clear_exception(this->m_module_instance);
 
-        CallTerminationGuard const termination_guard(this, this->m_execution_timeout_milliseconds, this->m_watchdog);
+        bool call_succeeded = false;
+        {
+            CallTerminationGuard const termination_guard(this, this->m_execution_timeout_milliseconds, this->m_watchdog);
+            call_succeeded = wasm_runtime_call_wasm_a(this->m_execution_environment, function_instance, result_count, ((result_count == 1U) ? &wasm_result : nullptr), parameter_count, ((parameter_count > 0U) ? wasm_arguments.data() : nullptr));
+        }
 
-        if (!wasm_runtime_call_wasm_a(execution_scope.environment(), function_instance, result_count, ((result_count == 1U) ? &wasm_result : nullptr), parameter_count, ((parameter_count > 0U) ? wasm_arguments.data() : nullptr)))
+        if (!call_succeeded)
         {
             this->m_faulted.store(true, std::memory_order_release);
             char const *exception_pointer = wasm_runtime_get_exception(this->m_module_instance);
             std::string exception_message = ((exception_pointer != nullptr) ? std::string(exception_pointer) : std::string("Unknown WebAssembly execution trap"));
             wasm_runtime_clear_exception(this->m_module_instance);
+
+            {
+                std::lock_guard<std::mutex> termination_lock(this->m_termination_mutex);
+                if (this->m_execution_environment != nullptr)
+                {
+                    wasm_runtime_destroy_exec_env(this->m_execution_environment);
+                    this->m_execution_environment = nullptr;
+                }
+            }
 
             if (this->m_timed_out.load(std::memory_order_acquire))
                 throw TimeoutException("WebAssembly execution exceeded timeout of " + std::to_string(this->m_execution_timeout_milliseconds) + " milliseconds");
