@@ -1,6 +1,6 @@
 #pragma once
 
-#include <sss/wasm/types.hpp>
+#include "types.hpp"
 
 #include <stdexcept>
 #include <string>

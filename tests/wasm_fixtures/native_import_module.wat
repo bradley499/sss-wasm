@@ -4,6 +4,9 @@
   (import "sample" "uppercase_bytes" (func $sample_uppercase_bytes (param i32 i32) (result i32)))
   (import "sample" "string_length" (func $sample_string_length (param i32) (result i32)))
   (import "extra" "add_ten" (func $extra_add_ten (param i32) (result i32)))
+  (import "sample" "invert_flag" (func $sample_invert_flag (param i32) (result i32)))
+  (import "sample" "next_mode" (func $sample_next_mode (param i32) (result i32)))
+  (import "sample" "next_wide_status" (func $sample_next_wide_status (param i64) (result i64)))
 
   (memory (export "memory") 1)
   (data (i32.const 64) "hello")
@@ -31,5 +34,17 @@
 
   (func (export "add_ten_via_extra") (param $value i32) (result i32)
     (call $extra_add_ten (local.get $value))
+  )
+
+  (func (export "check_invert_flag") (param $flag i32) (result i32)
+    (call $sample_invert_flag (local.get $flag))
+  )
+
+  (func (export "check_next_mode") (param $mode i32) (result i32)
+    (call $sample_next_mode (local.get $mode))
+  )
+
+  (func (export "check_next_wide_status") (param $status i64) (result i64)
+    (call $sample_next_wide_status (local.get $status))
   )
 )

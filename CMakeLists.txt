@@ -7,7 +7,7 @@ endif()
 set(PROJECT_NAME sss-wasm)
 project(${PROJECT_NAME}
         LANGUAGES C CXX
-        VERSION 0.1.1
+        VERSION 0.2.0
         DESCRIPTION "A simplified WebAssembly runtime")
 
 include(GNUInstallDirs)

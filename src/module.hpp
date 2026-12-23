@@ -277,6 +277,16 @@ namespace sss::wasm
         [[nodiscard]] int32_t resolve_environment_variable(char const *variable_name);
 
         /**
+         * @brief Check whether this module exports a function matching an optional signature.
+         * @param function_name Name of the exported WebAssembly function.
+         * @param signature Empty string to check existence only, or "(&lt;parameters&gt;)&lt;return&gt;" using
+         *                  'i', 'I', 'f', 'F', and '?' wildcards.
+         * @returns True when a matching exported function exists, false otherwise.
+         * @throws ExecutionException When signature syntax or type tokens are invalid.
+         */
+        [[nodiscard]] bool has_function(std::string const &function_name, std::string const &signature = {}) const;
+
+        /**
          * @brief Call an exported WebAssembly function with typed arguments.
          * @param function_name Name of the exported WebAssembly function.
          * @param arguments Ordered argument list matching the function signature.

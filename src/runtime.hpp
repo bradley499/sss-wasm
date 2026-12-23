@@ -299,6 +299,19 @@ namespace sss::wasm
         void terminate_module(ModuleIdentifier module_identifier);
 
         /**
+         * @brief Check whether a loaded module exports a function matching an optional signature.
+         * @param module_identifier Identifier of the target module.
+         * @param function_name Name of the exported WebAssembly function.
+         * @param signature Empty string to check existence only, or "(&lt;parameters&gt;)&lt;return&gt;" using
+         *                  'i', 'I', 'f', 'F', and '?' wildcards.
+         * @returns True when a matching exported function exists, false otherwise.
+         * @throws ExecutionException When signature syntax or type tokens are invalid.
+         * @throws ModuleNotFoundException When no module has the specified identifier.
+         * @throws RuntimeException When the runtime is shutting down.
+         */
+        [[nodiscard]] bool has_function(ModuleIdentifier module_identifier, std::string const &function_name, std::string const &signature = {}) const;
+
+        /**
          * @brief Call an exported function on a loaded module in a thread-safe manner.
          * @param module_identifier Identifier of the target module.
          * @param function_name Name of the exported WebAssembly function.

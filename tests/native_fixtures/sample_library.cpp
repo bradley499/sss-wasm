@@ -42,3 +42,43 @@ int32_t extra_add_ten(int32_t const value)
 {
     return (value + 10);
 }
+
+SSS_LIBRARY_EXPORT(sample_invert_flag)
+bool sample_invert_flag(bool const flag)
+{
+    return !flag;
+}
+
+SSS_LIBRARY_EXPORT(sample_next_mode)
+SampleMode sample_next_mode(SampleMode const mode)
+{
+    return ((mode == SAMPLE_MODE_ADD) ? SAMPLE_MODE_SUBTRACT : SAMPLE_MODE_ADD);
+}
+
+/**
+ * @brief Scoped 64-bit status enum verifying i64 enum marshaling in native libraries.
+ */
+enum class WideStatus : int64_t
+{
+    /**
+     * @brief Initial ready status value.
+     */
+    READY = 10000000000LL,
+
+    /**
+     * @brief Completed status value.
+     */
+    DONE = 20000000000LL
+};
+
+/**
+ * @brief Toggle between WideStatus::READY and WideStatus::DONE.
+ * @param status Current wide status enum value.
+ * @returns Alternate wide status enum value.
+ */
+WideStatus sample_next_wide_status(WideStatus const status)
+{
+    return ((status == WideStatus::READY) ? WideStatus::DONE : WideStatus::READY);
+}
+
+SSS_LIBRARY_EXPORT("sample", "next_wide_status", sample_next_wide_status)

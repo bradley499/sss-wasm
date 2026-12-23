@@ -324,6 +324,118 @@ namespace sss::wasm
                     throw ExecutionException("Unsupported WebAssembly result type for function \"" + function_name + "\" at result index " + std::to_string(result_index));
             }
         }
+
+        /**
+         * @brief Parsed parameter and return constraints extracted from a function query signature.
+         */
+        struct ParsedQuerySignature
+        {
+            /**
+             * @brief True when parameter count and types must match parameters.
+             */
+            bool check_parameters = false;
+
+            /**
+             * @brief Expected ordered parameter value kinds when check_parameters is true.
+             */
+            std::vector<wasm_valkind_t> parameters = {};
+
+            /**
+             * @brief True when return count and type must match expect_void_return or return_kind.
+             */
+            bool check_return = false;
+
+            /**
+             * @brief True when the queried function must return zero values.
+             */
+            bool expect_void_return = false;
+
+            /**
+             * @brief Expected single result value kind when check_return is true and expect_void_return is false.
+             */
+            wasm_valkind_t return_kind = WASM_I32;
+        };
+
+        /**
+         * @brief Convert a scalar query signature token into a WAMR value kind.
+         * @param token Signature character token ('i', 'I', 'f', or 'F').
+         * @returns Matching WAMR value kind, or std::nullopt when token is unsupported.
+         */
+        [[nodiscard]] std::optional<wasm_valkind_t> query_token_to_wamr_kind(char const token) noexcept
+        {
+            switch (token)
+            {
+                case 'i':
+                    return WASM_I32;
+                case 'I':
+                    return WASM_I64;
+                case 'f':
+                    return WASM_F32;
+                case 'F':
+                    return WASM_F64;
+                default:
+                    return std::nullopt;
+            }
+        }
+
+        /**
+         * @brief Parse an optional function query signature supporting '?' wildcards.
+         * @param signature Empty string for existence-only check, or "(&lt;parameters&gt;)&lt;return&gt;".
+         * @returns Parsed signature constraints ready for export comparison.
+         * @throws ExecutionException When signature syntax or type tokens are invalid.
+         */
+        [[nodiscard]] ParsedQuerySignature parse_query_signature(std::string const &signature)
+        {
+            ParsedQuerySignature parsed;
+            if (signature.empty())
+                return parsed;
+
+            if ((signature.size() < 2U) || (signature[0] != '('))
+                throw ExecutionException("Invalid function query signature \"" + signature + "\"");
+
+            size_t const closing_index = signature.find(')', 1U);
+            if (closing_index == std::string::npos)
+                throw ExecutionException("Missing closing ')' in function query signature \"" + signature + "\"");
+
+            std::string const parameter_section = signature.substr(1U, (closing_index - 1U));
+            if (parameter_section != "?")
+            {
+                parsed.check_parameters = true;
+                parsed.parameters.reserve(parameter_section.size());
+                for (char const token : parameter_section)
+                {
+                    std::optional<wasm_valkind_t> const value_kind = query_token_to_wamr_kind(token);
+                    if (!value_kind.has_value())
+                        throw ExecutionException("Unsupported parameter token in function query signature \"" + signature + "\"");
+                    parsed.parameters.push_back(value_kind.value());
+                }
+            }
+
+            size_t const return_index = (closing_index + 1U);
+            size_t const remaining_length = (signature.size() - return_index);
+            if (remaining_length == 0U)
+            {
+                parsed.check_return = true;
+                parsed.expect_void_return = true;
+                return parsed;
+            }
+
+            if (remaining_length != 1U)
+                throw ExecutionException("Multiple return types are not supported in function query signature \"" + signature + "\"");
+
+            char const return_token = signature[return_index];
+            if (return_token == '?')
+                return parsed;
+
+            std::optional<wasm_valkind_t> const return_kind = query_token_to_wamr_kind(return_token);
+            if (!return_kind.has_value())
+                throw ExecutionException("Unsupported return token in function query signature \"" + signature + "\"");
+
+            parsed.check_return = true;
+            parsed.expect_void_return = false;
+            parsed.return_kind = return_kind.value();
+            return parsed;
+        }
     } // namespace
 
     /**
@@ -610,6 +722,67 @@ namespace sss::wasm
         std::memcpy(native_pointer, resolved.value().c_str(), static_cast<size_t>(allocation_size));
         this->m_environment_allocations.emplace(key, CachedEnvironmentAllocation{resolved.value(), app_offset});
         return static_cast<int32_t>(static_cast<uint32_t>(app_offset));
+    }
+
+    bool Module::has_function(std::string const &function_name, std::string const &signature) const
+    {
+        ParsedQuerySignature const parsed_signature = parse_query_signature(signature);
+        if (this->m_module == nullptr)
+            return false;
+
+        int32_t const export_count = wasm_runtime_get_export_count(this->m_module);
+        if (export_count <= 0)
+            return false;
+
+        for (int32_t export_index = 0; export_index < export_count; ++export_index)
+        {
+            wasm_export_t export_information;
+            std::memset(&export_information, 0, sizeof(export_information));
+            wasm_runtime_get_export_type(this->m_module, export_index, &export_information);
+
+            if ((export_information.kind != WASM_IMPORT_EXPORT_KIND_FUNC) || (export_information.name == nullptr))
+                continue;
+
+            if (function_name != export_information.name)
+                continue;
+
+            if (!parsed_signature.check_parameters && !parsed_signature.check_return)
+                return true;
+
+            wasm_func_type_t const function_type = export_information.u.func_type;
+            if (function_type == nullptr)
+                return false;
+
+            if (parsed_signature.check_parameters)
+            {
+                uint32_t const parameter_count = wasm_func_type_get_param_count(function_type);
+                if (static_cast<size_t>(parameter_count) != parsed_signature.parameters.size())
+                    return false;
+
+                for (uint32_t parameter_index = 0U; parameter_index < parameter_count; ++parameter_index)
+                    if (wasm_func_type_get_param_valkind(function_type, parameter_index) != parsed_signature.parameters[parameter_index])
+                        return false;
+            }
+
+            if (parsed_signature.check_return)
+            {
+                uint32_t const result_count = wasm_func_type_get_result_count(function_type);
+                if (parsed_signature.expect_void_return)
+                {
+                    if (result_count != 0U)
+                        return false;
+                }
+                else
+                {
+                    if ((result_count != 1U) || (wasm_func_type_get_result_valkind(function_type, 0U) != parsed_signature.return_kind))
+                        return false;
+                }
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     std::optional<Value> Module::call(std::string const &function_name, std::vector<Value> const &arguments)
