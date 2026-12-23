@@ -99,6 +99,28 @@ namespace
         ASSERT_TRUE(variadic_mixed_value_result.has_value());
         EXPECT_EQ(std::get<int32_t>(variadic_mixed_value_result.value()), 25);
 
+        std::optional<sss::wasm::Value> const variadic_bool_result = runtime.call_function(module_identifier, "add_i32", true, false);
+        ASSERT_TRUE(variadic_bool_result.has_value());
+        EXPECT_EQ(std::get<int32_t>(variadic_bool_result.value()), 1);
+
+        enum class SmallOperand : int32_t
+        {
+            LEFT = 12,
+            RIGHT = 30
+        };
+        std::optional<sss::wasm::Value> const variadic_enum32_result = runtime.call_function(module_identifier, "add_i32", SmallOperand::LEFT, SmallOperand::RIGHT);
+        ASSERT_TRUE(variadic_enum32_result.has_value());
+        EXPECT_EQ(std::get<int32_t>(variadic_enum32_result.value()), 42);
+
+        enum class WideOperand : int64_t
+        {
+            LEFT = 3000000000LL,
+            RIGHT = 4000000000LL
+        };
+        std::optional<sss::wasm::Value> const variadic_enum64_result = runtime.call_function(module_identifier, "add_i64", WideOperand::LEFT, WideOperand::RIGHT);
+        ASSERT_TRUE(variadic_enum64_result.has_value());
+        EXPECT_EQ(std::get<int64_t>(variadic_enum64_result.value()), 7000000000LL);
+
         std::optional<sss::wasm::Value> const variadic_int64_result = runtime.call_function(module_identifier, "add_i64", int64_t{3000000000LL}, int64_t{4000000000LL});
         ASSERT_TRUE(variadic_int64_result.has_value());
         EXPECT_EQ(std::get<int64_t>(variadic_int64_result.value()), 7000000000LL);
@@ -365,6 +387,32 @@ namespace
         std::optional<sss::wasm::Value> const extra_result = runtime.call_function(second_identifier, "add_ten_via_extra", {int32_t{32}});
         ASSERT_TRUE(extra_result.has_value());
         EXPECT_EQ(std::get<int32_t>(extra_result.value()), 42);
+
+        std::optional<sss::wasm::Value> const inverted_true_result = runtime.call_function(second_identifier, "check_invert_flag", true);
+        ASSERT_TRUE(inverted_true_result.has_value());
+        EXPECT_EQ(std::get<int32_t>(inverted_true_result.value()), 0);
+
+        std::optional<sss::wasm::Value> const inverted_false_result = runtime.call_function(second_identifier, "check_invert_flag", false);
+        ASSERT_TRUE(inverted_false_result.has_value());
+        EXPECT_EQ(std::get<int32_t>(inverted_false_result.value()), 1);
+
+        enum class TestMode : int32_t
+        {
+            ADD = 1,
+            SUBTRACT = 2
+        };
+        std::optional<sss::wasm::Value> const next_mode_result = runtime.call_function(second_identifier, "check_next_mode", TestMode::ADD);
+        ASSERT_TRUE(next_mode_result.has_value());
+        EXPECT_EQ(std::get<int32_t>(next_mode_result.value()), static_cast<int32_t>(TestMode::SUBTRACT));
+
+        enum class TestWideStatus : int64_t
+        {
+            READY = 10000000000LL,
+            DONE = 20000000000LL
+        };
+        std::optional<sss::wasm::Value> const next_wide_result = runtime.call_function(second_identifier, "check_next_wide_status", TestWideStatus::READY);
+        ASSERT_TRUE(next_wide_result.has_value());
+        EXPECT_EQ(std::get<int64_t>(next_wide_result.value()), static_cast<int64_t>(TestWideStatus::DONE));
 
         std::filesystem::remove(yaml_path);
     }
@@ -1082,5 +1130,66 @@ namespace
         std::this_thread::sleep_for(std::chrono::milliseconds(30));
         runtime.reset();
         execution_future.get();
+    }
+
+    /**
+     * @brief Test case verifying exported function existence queries and optional signature matching.
+     */
+    TEST(RuntimeTests, HasFunctionQueryAndSignatureMatching)
+    {
+        sss::wasm::Wasm runtime;
+        sss::wasm::ModuleIdentifier const math_module = runtime.load_module(read_fixture_bytes("math_module.wasm"));
+        sss::wasm::ModuleIdentifier const memory_module = runtime.load_module(read_fixture_bytes("console_and_memory_module.wasm"));
+        sss::wasm::ModuleIdentifier const trap_module = runtime.load_module(read_fixture_bytes("trap_module.wasm"));
+
+        EXPECT_TRUE(runtime.has_function(math_module, "add_i32"));
+        EXPECT_TRUE(runtime.has_function(math_module, "add_i32", ""));
+        EXPECT_TRUE(runtime.has_function(math_module, "add_i32", "(?)?"));
+        EXPECT_FALSE(runtime.has_function(math_module, "missing_function"));
+        EXPECT_FALSE(runtime.has_function(math_module, ""));
+        EXPECT_FALSE(runtime.has_function(memory_module, "memory"));
+
+        EXPECT_TRUE(runtime.has_function(math_module, "add_i32", "(ii)i"));
+        EXPECT_TRUE(runtime.has_function(math_module, "add_i64", "(II)I"));
+        EXPECT_TRUE(runtime.has_function(math_module, "add_f32", "(ff)f"));
+        EXPECT_TRUE(runtime.has_function(math_module, "add_f64", "(FF)F"));
+        EXPECT_TRUE(runtime.has_function(math_module, "increment_counter", "()"));
+        EXPECT_TRUE(runtime.has_function(math_module, "get_counter", "()i"));
+
+        EXPECT_TRUE(runtime.has_function(math_module, "add_i32", "(ii)?"));
+        EXPECT_FALSE(runtime.has_function(math_module, "add_i64", "(ii)?"));
+        EXPECT_FALSE(runtime.has_function(math_module, "get_counter", "(ii)?"));
+        EXPECT_TRUE(runtime.has_function(math_module, "increment_counter", "()?"));
+        EXPECT_TRUE(runtime.has_function(math_module, "get_counter", "()?"));
+        EXPECT_FALSE(runtime.has_function(math_module, "add_i32", "()?"));
+
+        EXPECT_TRUE(runtime.has_function(math_module, "increment_counter", "(?)"));
+        EXPECT_FALSE(runtime.has_function(math_module, "get_counter", "(?)"));
+        EXPECT_TRUE(runtime.has_function(math_module, "add_i32", "(?)i"));
+        EXPECT_TRUE(runtime.has_function(math_module, "get_counter", "(?)i"));
+        EXPECT_FALSE(runtime.has_function(math_module, "add_i64", "(?)i"));
+        EXPECT_FALSE(runtime.has_function(math_module, "increment_counter", "(?)i"));
+        EXPECT_TRUE(runtime.has_function(math_module, "add_i64", "(?)I"));
+        EXPECT_TRUE(runtime.has_function(math_module, "add_f32", "(?)f"));
+        EXPECT_TRUE(runtime.has_function(math_module, "add_f64", "(?)F"));
+
+        EXPECT_FALSE(runtime.has_function(math_module, "add_i32", "(ii)I"));
+        EXPECT_FALSE(runtime.has_function(math_module, "add_i32", "(i)i"));
+        EXPECT_FALSE(runtime.has_function(math_module, "add_i32", "(ii)"));
+
+        EXPECT_THROW(static_cast<void>(runtime.call_function(trap_module, "trigger_abort")), sss::wasm::ExecutionException);
+        EXPECT_TRUE(runtime.is_module_faulted(trap_module));
+        EXPECT_TRUE(runtime.has_function(trap_module, "healthy_add", "(ii)i"));
+        EXPECT_FALSE(runtime.has_function(trap_module, "missing_function"));
+
+        EXPECT_THROW(static_cast<void>(runtime.has_function(999999U, "add_i32")), sss::wasm::ModuleNotFoundException);
+
+        EXPECT_THROW(static_cast<void>(runtime.has_function(math_module, "missing_function", "bad")), sss::wasm::ExecutionException);
+        EXPECT_THROW(static_cast<void>(runtime.has_function(math_module, "add_i32", "(ii")), sss::wasm::ExecutionException);
+        EXPECT_THROW(static_cast<void>(runtime.has_function(math_module, "add_i32", "(x)i")), sss::wasm::ExecutionException);
+        EXPECT_THROW(static_cast<void>(runtime.has_function(math_module, "add_i32", "(i?)i")), sss::wasm::ExecutionException);
+        EXPECT_THROW(static_cast<void>(runtime.has_function(math_module, "add_i32", "(ii)ii")), sss::wasm::ExecutionException);
+        EXPECT_THROW(static_cast<void>(runtime.has_function(math_module, "add_i32", "(ii)x")), sss::wasm::ExecutionException);
+        EXPECT_THROW(static_cast<void>(runtime.has_function(math_module, "add_i32", "($)i")), sss::wasm::ExecutionException);
     }
 } // namespace

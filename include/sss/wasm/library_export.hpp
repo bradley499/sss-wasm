@@ -1,6 +1,6 @@
 #pragma once
 
-#include <sss/wasm/types.hpp>
+#include "types.hpp"
 
 #include <array>
 #include <cstddef>
@@ -117,7 +117,7 @@ namespace sss::wasm
             using PlainType = std::remove_cv_t<ReturnType>;
             if constexpr (std::is_void_v<PlainType>)
                 return '\0';
-            else if constexpr (std::is_same_v<PlainType, int32_t> || std::is_same_v<PlainType, uint32_t>)
+            else if constexpr (std::is_same_v<PlainType, bool> || std::is_same_v<PlainType, int32_t> || std::is_same_v<PlainType, uint32_t>)
                 return 'i';
             else if constexpr (std::is_same_v<PlainType, int64_t> || std::is_same_v<PlainType, uint64_t>)
                 return 'I';
@@ -125,6 +125,15 @@ namespace sss::wasm
                 return 'f';
             else if constexpr (std::is_same_v<PlainType, double>)
                 return 'F';
+            else if constexpr (std::is_enum_v<PlainType>)
+            {
+                using UnderlyingType = std::underlying_type_t<PlainType>;
+                static_assert(((sizeof(UnderlyingType) <= 4U) || (sizeof(UnderlyingType) == 8U)), "Unsupported host library enum size");
+                if constexpr (sizeof(UnderlyingType) <= 4U)
+                    return 'i';
+                else
+                    return 'I';
+            }
             else
                 static_assert((sizeof(PlainType) != sizeof(PlainType)), "Unsupported host library return type");
         }
@@ -138,10 +147,19 @@ namespace sss::wasm
         template <typename ReturnType> [[nodiscard]] Value to_return_value(ReturnType const value) noexcept
         {
             using PlainType = std::remove_cv_t<ReturnType>;
-            if constexpr (std::is_same_v<PlainType, uint32_t>)
+            if constexpr (std::is_same_v<PlainType, bool> || std::is_same_v<PlainType, uint32_t>)
                 return Value{static_cast<int32_t>(value)};
             else if constexpr (std::is_same_v<PlainType, uint64_t>)
                 return Value{static_cast<int64_t>(value)};
+            else if constexpr (std::is_enum_v<PlainType>)
+            {
+                using UnderlyingType = std::underlying_type_t<PlainType>;
+                static_assert(((sizeof(UnderlyingType) <= 4U) || (sizeof(UnderlyingType) == 8U)), "Unsupported host library enum size");
+                if constexpr (sizeof(UnderlyingType) <= 4U)
+                    return Value{static_cast<int32_t>(static_cast<UnderlyingType>(value))};
+                else
+                    return Value{static_cast<int64_t>(static_cast<UnderlyingType>(value))};
+            }
             else
                 return Value{value};
         }
@@ -166,7 +184,7 @@ namespace sss::wasm
         template <typename ParameterType> constexpr void write_parameter_tokens(char *buffer, size_t const offset) noexcept
         {
             using PlainType = std::remove_cv_t<ParameterType>;
-            if constexpr (std::is_same_v<PlainType, int32_t> || std::is_same_v<PlainType, uint32_t>)
+            if constexpr (std::is_same_v<PlainType, bool> || std::is_same_v<PlainType, int32_t> || std::is_same_v<PlainType, uint32_t>)
                 buffer[offset] = 'i';
             else if constexpr (std::is_same_v<PlainType, int64_t> || std::is_same_v<PlainType, uint64_t>)
                 buffer[offset] = 'I';
@@ -174,6 +192,15 @@ namespace sss::wasm
                 buffer[offset] = 'f';
             else if constexpr (std::is_same_v<PlainType, double>)
                 buffer[offset] = 'F';
+            else if constexpr (std::is_enum_v<PlainType>)
+            {
+                using UnderlyingType = std::underlying_type_t<PlainType>;
+                static_assert(((sizeof(UnderlyingType) <= 4U) || (sizeof(UnderlyingType) == 8U)), "Unsupported host library enum size");
+                if constexpr (sizeof(UnderlyingType) <= 4U)
+                    buffer[offset] = 'i';
+                else
+                    buffer[offset] = 'I';
+            }
             else if constexpr (std::is_same_v<PlainType, char const *> || std::is_same_v<PlainType, std::string_view>)
                 buffer[offset] = '$';
             else if constexpr (std::is_same_v<PlainType, Buffer>)
@@ -194,10 +221,21 @@ namespace sss::wasm
         template <typename ParameterType> [[nodiscard]] ParameterType extract_parameter(HostArgument const &argument)
         {
             using PlainType = std::remove_cv_t<ParameterType>;
-            if constexpr (std::is_same_v<PlainType, uint32_t>)
+            if constexpr (std::is_same_v<PlainType, bool>)
+                return (std::get<int32_t>(argument) != 0);
+            else if constexpr (std::is_same_v<PlainType, uint32_t>)
                 return static_cast<uint32_t>(std::get<int32_t>(argument));
             else if constexpr (std::is_same_v<PlainType, uint64_t>)
                 return static_cast<uint64_t>(std::get<int64_t>(argument));
+            else if constexpr (std::is_enum_v<PlainType>)
+            {
+                using UnderlyingType = std::underlying_type_t<PlainType>;
+                static_assert(((sizeof(UnderlyingType) <= 4U) || (sizeof(UnderlyingType) == 8U)), "Unsupported host library enum size");
+                if constexpr (sizeof(UnderlyingType) <= 4U)
+                    return static_cast<PlainType>(static_cast<UnderlyingType>(std::get<int32_t>(argument)));
+                else
+                    return static_cast<PlainType>(static_cast<UnderlyingType>(std::get<int64_t>(argument)));
+            }
             else if constexpr (std::is_same_v<PlainType, char const *>)
                 return std::get<std::string_view>(argument).data();
             else

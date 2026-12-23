@@ -161,7 +161,7 @@ namespace sss::wasm
           m_loaded_libraries(),
           m_next_module_identifier(1U),
           m_modules_mutex(),
-          m_modules()
+          m_modules({})
     {
         if (this->m_stack_size_bytes < MINIMUM_STACK_SIZE_BYTES)
             throw RuntimeException("Runtime stack size must be at least 1024 bytes");
@@ -359,7 +359,8 @@ namespace sss::wasm
             if (library_handle == nullptr)
             {
                 char const *open_error = dlerror();
-                throw RuntimeException("Failed to load library \"" + resolved_path.string() + "\": " + ((open_error != nullptr) ? open_error : "unknown error"));
+                std::string const error_detail = ((open_error != nullptr) ? open_error : "unknown error");
+                throw RuntimeException("Failed to load library \"" + resolved_path.string() + "\": " + error_detail);
             }
 
             static_cast<void>(dlerror());
@@ -367,8 +368,9 @@ namespace sss::wasm
             if (raw_export_symbol == nullptr)
             {
                 char const *symbol_error = dlerror();
+                std::string const error_detail = ((symbol_error != nullptr) ? symbol_error : "symbol not found");
                 dlclose(library_handle);
-                throw RuntimeException("Library \"" + resolved_path.string() + "\" is missing \"" + LIBRARY_EXPORT_SYMBOL + "\": " + ((symbol_error != nullptr) ? symbol_error : "symbol not found"));
+                throw RuntimeException("Library \"" + resolved_path.string() + "\" is missing \"" + LIBRARY_EXPORT_SYMBOL + "\": " + error_detail);
             }
 
             using LibraryExportFunction = int (*)(LibraryFunctionDescriptor const **exposed_functions);
@@ -507,6 +509,13 @@ namespace sss::wasm
         OperationGuard const operation_guard(this);
         std::shared_ptr<Module> target_module = this->find_module(module_identifier);
         target_module->terminate();
+    }
+
+    bool Runtime::has_function(ModuleIdentifier const module_identifier, std::string const &function_name, std::string const &signature) const
+    {
+        OperationGuard const operation_guard(this);
+        std::shared_ptr<Module> target_module = this->find_module(module_identifier);
+        return target_module->has_function(function_name, signature);
     }
 
     std::optional<Value> Runtime::call_function(ModuleIdentifier const module_identifier, std::string const &function_name, std::vector<Value> const &arguments)

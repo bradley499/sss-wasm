@@ -261,6 +261,11 @@ namespace sss::wasm
         this->m_runtime->terminate_module(module_identifier);
     }
 
+    bool Wasm::has_function(ModuleIdentifier const module_identifier, std::string const &function_name, std::string const &signature) const
+    {
+        return this->m_runtime->has_function(module_identifier, function_name, signature);
+    }
+
     std::optional<Value> Wasm::call_function(ModuleIdentifier const module_identifier, std::string const &function_name, std::vector<Value> const &arguments)
     {
         return this->m_runtime->call_function(module_identifier, function_name, arguments);
