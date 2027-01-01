@@ -11,7 +11,7 @@ You can optionally pass a YAML configuration file when creating `sss::wasm::Wasm
 
 |Property|Type|Default|Meaning|
 |-|-|-|-|
-|`optimise`|`boolean`|`false`|*Optional* - Enable Fast JIT mode when `true`, or run in interpreter mode when `false`.|
+|`optimise`|`boolean`|`false`|*Optional* - Enable Fast JIT mode when `true` (falling back to interpreter mode if Fast JIT is unsupported on the target architecture - writing a warning to `std::cerr`), or run in interpreter mode when `false`.|
 |`stack_size`|`number`|`524288` (512 KB)|*Optional* - Stack size in bytes for each module (minimum 1024).|
 |`heap_size`|`number`|`16777216` (16 MB)|*Optional* - Heap size in bytes for each module (minimum 1024).|
 |`timeout_milliseconds`|`number`|`0`|*Optional* - Maximum time in milliseconds a single call can run before stopping (`0` means no limit).|

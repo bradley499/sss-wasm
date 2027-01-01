@@ -193,7 +193,7 @@ namespace sss::wasm
         /**
          * @brief Construct a WebAssembly runtime with explicit execution settings and native libraries.
          * @param print_callback Callback invoked when modules print text output.
-         * @param optimise True to enable Fast JIT mode, false for interpreter mode.
+         * @param optimise True to enable Fast JIT mode when supported (falling back to interpreter mode otherwise), false for interpreter mode.
          * @param stack_size_bytes Stack size in bytes applied to loaded modules.
          * @param heap_size_bytes Host-managed heap size in bytes applied to loaded modules.
          * @param execution_timeout_milliseconds Per-call execution timeout in milliseconds, or 0 for unlimited.

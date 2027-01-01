@@ -7,7 +7,7 @@ endif()
 set(PROJECT_NAME sss-wasm)
 project(${PROJECT_NAME}
         LANGUAGES C CXX
-        VERSION 0.3.0
+        VERSION 0.4.0
         DESCRIPTION "A simplified WebAssembly runtime")
 
 include(GNUInstallDirs)
@@ -30,7 +30,6 @@ set(WAMR_BUILD_PLATFORM "linux")
 set(WAMR_BUILD_INTERP 1)
 set(WAMR_BUILD_FAST_INTERP 1)
 set(WAMR_BUILD_JIT 0)
-set(WAMR_BUILD_FAST_JIT 1)
 set(WAMR_BUILD_LAZY_JIT 0)
 set(WAMR_BUILD_AOT 1)
 set(WAMR_BUILD_GC 0)
@@ -50,6 +49,30 @@ set(WAMR_BUILD_TAIL_CALL 1)
 set(WAMR_BUILD_STATIC 1)
 set(WAMR_BUILD_SHARED 0)
 set(WAMR_BH_VPRINTF sss_wasm_vprintf)
+
+if (DEFINED WAMR_BUILD_TARGET)
+    set(SSS_WASM_FAST_JIT_TARGET "${WAMR_BUILD_TARGET}")
+else()
+    set(SSS_WASM_FAST_JIT_TARGET "${CMAKE_SYSTEM_PROCESSOR}")
+endif()
+
+set(SSS_WASM_FAST_JIT_SUPPORTED FALSE)
+if (NOT WAMR_BUILD_PLATFORM STREQUAL "windows")
+    if (DEFINED WAMR_BUILD_TARGET)
+        if (WAMR_BUILD_TARGET STREQUAL "X86_64" OR WAMR_BUILD_TARGET STREQUAL "AMD_64")
+            set(SSS_WASM_FAST_JIT_SUPPORTED TRUE)
+        endif()
+    elseif (CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+        set(SSS_WASM_FAST_JIT_SUPPORTED TRUE)
+    endif()
+endif()
+
+if (SSS_WASM_FAST_JIT_SUPPORTED)
+    set(WAMR_BUILD_FAST_JIT 1)
+else()
+    set(WAMR_BUILD_FAST_JIT 0)
+    message(WARNING "${PROJECT_NAME}: WAMR_BUILD_FAST_JIT is not supported for target '${SSS_WASM_FAST_JIT_TARGET}' on platform '${WAMR_BUILD_PLATFORM}'; disabling Fast JIT and falling back to interpreter mode")
+endif()
 
 FetchContent_Declare(
     iwasm

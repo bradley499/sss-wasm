@@ -46,7 +46,7 @@ namespace sss::wasm
         struct ParsedConfiguration
         {
             /**
-             * @brief True to execute modules in Fast JIT mode, false for interpreter mode.
+             * @brief True to execute modules in Fast JIT mode when supported (falling back to interpreter mode otherwise), false for interpreter mode.
              */
             bool optimise = false;
 

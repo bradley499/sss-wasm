@@ -6,6 +6,7 @@
 #include <cstring>
 #include <exception>
 #include <fstream>
+#include <iostream>
 #include <mutex>
 #include <utility>
 
@@ -176,10 +177,14 @@ namespace sss::wasm
 
             RuntimeInitArgs initialization_arguments;
             std::memset(&initialization_arguments, 0, sizeof(initialization_arguments));
+            initialization_arguments.running_mode = RunningMode::Mode_Interp;
             if (optimise)
-                initialization_arguments.running_mode = RunningMode::Mode_Fast_JIT;
-            else
-                initialization_arguments.running_mode = RunningMode::Mode_Interp;
+            {
+                if (wasm_runtime_is_running_mode_supported(RunningMode::Mode_Fast_JIT))
+                    initialization_arguments.running_mode = RunningMode::Mode_Fast_JIT;
+                else
+                    std::cerr << "sss-wasm: Optimisation is not available for this architecture!" << std::endl;
+            }
             initialization_arguments.mem_alloc_type = Alloc_With_System_Allocator;
 
             if (!wasm_runtime_full_init(&initialization_arguments))
